@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BrowserRouter, useParams } from 'react-router-dom';
+import { BrowserRouter, useLocation, useParams } from 'react-router-dom';
 import * as useCollectionDetailHook from '~/app/hooks/useCollectionDetail';
 import * as useAssetsHook from '~/app/hooks/useAssets';
 import * as useCollectionsHook from '~/app/hooks/useCollections';
@@ -19,6 +19,13 @@ jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: jest.fn(() => ({ project: 'demo-user-1', collection: 'default' })),
   useNavigate: () => jest.fn(),
+  useLocation: jest.fn(() => ({
+    pathname: '/',
+    search: '',
+    hash: '',
+    state: null,
+    key: 'default',
+  })),
 }));
 
 const mockCollectionDetail: CollectionDetail = {
@@ -347,6 +354,29 @@ describe('CollectionDetailPage', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Register data' }));
 
     await waitFor(() => expect(screen.getByText('Create data asset')).toBeInTheDocument());
+  });
+
+  it('should keep the partial rename message after the collections dialog closes', () => {
+    jest.mocked(useLocation).mockReturnValue({
+      pathname: '/',
+      search: '',
+      hash: '',
+      state: {
+        collectionEditWarning:
+          'Collection renamed to orders-2026, but its description was not saved.',
+      },
+      key: 'renamed',
+    });
+
+    render(
+      <BrowserRouter>
+        <CollectionDetailPage />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByTestId('collection-edit-warning')).toHaveTextContent(
+      'Collection renamed to orders-2026, but its description was not saved.',
+    );
   });
 
   it('should return to registration with form values after managing labels', async () => {

@@ -50,13 +50,15 @@ describe('DeleteCollectionModal', () => {
     mockDeleteCollectionWithAssets.mockResolvedValue(undefined);
   });
 
-  it('allows deleting an empty collection without confirmation text', async () => {
+  it('should allow deleting an empty collection without confirmation text', async () => {
     const user = userEvent.setup();
     render(<DeleteCollectionModal {...defaultProps} />);
 
-    expect(screen.getByRole('heading', { name: /Delete empty-collection\?/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /Delete empty-collection\?/ }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('confirm-delete-button')).toBeEnabled());
     expect(screen.queryByTestId('confirm-delete-input')).not.toBeInTheDocument();
-    expect(screen.getByTestId('confirm-delete-button')).toBeEnabled();
 
     await user.click(screen.getByTestId('confirm-delete-button'));
 
@@ -72,14 +74,15 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
-  it('requires typing DELETE before removing a collection that still has registry records', async () => {
+  it('should require typing DELETE before removing a collection that still has registry records', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs.mockResolvedValue(populatedAssets);
     render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
 
     expect(
-      screen.getByRole('heading', { name: /Delete analytics and its assets\?/ }),
+      await screen.findByRole('heading', { name: /Delete analytics and its assets\?/ }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId('delete-collection-asset-list')).toHaveTextContent('asset-1 (table)');
     expect(screen.getByTestId('confirm-delete-button')).toBeDisabled();
 
     await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
@@ -96,7 +99,7 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
-  it('retries only remaining confirmed assets after a partial failure', async () => {
+  it('should retry only remaining confirmed assets after a partial failure', async () => {
     const user = userEvent.setup();
     const assets: CollectionAssetRef[] = [
       { name: 'asset-a', assetType: 'table' },
@@ -105,6 +108,7 @@ describe('DeleteCollectionModal', () => {
     mockListCollectionAssetRefs
       .mockResolvedValueOnce(assets)
       .mockResolvedValueOnce(assets)
+      .mockResolvedValueOnce([assets[1]])
       .mockResolvedValueOnce([assets[1]]);
     mockDeleteCollectionWithAssets
       .mockRejectedValueOnce(new Error('Stopped at "asset-b"'))
@@ -123,7 +127,7 @@ describe('DeleteCollectionModal', () => {
       />,
     );
 
-    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
+    await user.type(await screen.findByTestId('confirm-delete-input'), 'DELETE');
     await user.click(screen.getByTestId('confirm-delete-button'));
     expect(await screen.findByText('Stopped at "asset-b"')).toBeInTheDocument();
     expect(mockDeleteCollectionWithAssets).toHaveBeenCalledWith(
@@ -140,10 +144,11 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
-  it('skips asset deletes and only deletes the collection when none of the confirmed assets remain', async () => {
+  it('should skip asset deletes and only delete the collection when none of the confirmed assets remain', async () => {
     const user = userEvent.setup();
     mockListCollectionAssetRefs
       .mockResolvedValueOnce(populatedAssets)
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
     mockDeleteCollectionWithAssets
@@ -152,7 +157,7 @@ describe('DeleteCollectionModal', () => {
 
     render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
 
-    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
+    await user.type(await screen.findByTestId('confirm-delete-input'), 'DELETE');
     await user.click(screen.getByTestId('confirm-delete-button'));
     expect(await screen.findByText(/collection could not be removed/)).toBeInTheDocument();
 
@@ -166,21 +171,45 @@ describe('DeleteCollectionModal', () => {
     });
   });
 
-  it('does not delete when a new asset appears after confirmation', async () => {
+  it('should not delete when a new asset appears after confirmation', async () => {
     const user = userEvent.setup();
-    mockListCollectionAssetRefs.mockResolvedValue([
+    mockListCollectionAssetRefs.mockResolvedValueOnce(populatedAssets).mockResolvedValueOnce([
       { name: 'asset-1', assetType: 'table' },
       { name: 'asset-2', assetType: 'table' },
     ]);
 
     render(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
 
-    await user.type(screen.getByTestId('confirm-delete-input'), 'DELETE');
+    await user.type(await screen.findByTestId('confirm-delete-input'), 'DELETE');
     await user.click(screen.getByTestId('confirm-delete-button'));
 
     expect(
       await screen.findByText(/Collection contents changed after this confirmation/),
     ).toBeInTheDocument();
     expect(mockDeleteCollectionWithAssets).not.toHaveBeenCalled();
+  });
+
+  it('should load the current assets when it is reopened', async () => {
+    const remaining: CollectionAssetRef[] = [{ name: 'asset-b', assetType: 'volume' }];
+    mockListCollectionAssetRefs
+      .mockResolvedValueOnce(populatedAssets)
+      .mockResolvedValueOnce(remaining);
+
+    const { rerender } = render(
+      <DeleteCollectionModal {...defaultProps} collection={populatedCollection} />,
+    );
+
+    expect(await screen.findByTestId('delete-collection-asset-list')).toHaveTextContent(
+      'asset-1 (table)',
+    );
+
+    rerender(
+      <DeleteCollectionModal {...defaultProps} isOpen={false} collection={populatedCollection} />,
+    );
+    rerender(<DeleteCollectionModal {...defaultProps} collection={populatedCollection} />);
+
+    expect(await screen.findByText('asset-b (volume)')).toBeInTheDocument();
+    expect(screen.queryByText('asset-1 (table)')).not.toBeInTheDocument();
+    expect(mockListCollectionAssetRefs).toHaveBeenCalledTimes(2);
   });
 });

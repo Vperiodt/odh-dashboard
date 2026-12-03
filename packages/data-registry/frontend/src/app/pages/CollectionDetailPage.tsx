@@ -1,6 +1,7 @@
 import React from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
+  Alert,
   Breadcrumb,
   BreadcrumbItem,
   Button,
@@ -43,12 +44,22 @@ import {
 } from '~/app/utilities/collectionConstants';
 import CollectionDetailView from './CollectionDetailView';
 
+const collectionEditWarningFromState = (state: unknown): string | undefined => {
+  if (typeof state !== 'object' || state === null || !('collectionEditWarning' in state)) {
+    return undefined;
+  }
+  const warning = state.collectionEditWarning;
+  return typeof warning === 'string' ? warning : undefined;
+};
+
 const CollectionDetailPage: React.FC = () => {
   const { project, collection } = useParams<{
     project: string;
     collection: string;
   }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const collectionEditWarning = collectionEditWarningFromState(location.state);
   const trackEvent = useDataRegistryTrackEvent();
   const pendingCollectionRename = React.useRef<string | null>(null);
 
@@ -72,19 +83,24 @@ const CollectionDetailPage: React.FC = () => {
     await Promise.all([refresh(), assetsRefresh(), labelsRefresh()]);
   }, [assetsRefresh, labelsRefresh, refresh]);
 
-  const handleCollectionsModalClose = React.useCallback(async () => {
-    setIsManageCollectionsOpen(false);
-    const nextName = pendingCollectionRename.current;
-    pendingCollectionRename.current = null;
-    if (returnToRegisterData) {
-      await assetsRefresh();
-      setReturnToRegisterData(false);
-      setIsRegisterDataOpen(true);
-    }
-    if (nextName && project) {
-      navigate(collectionDetailUrl(project, nextName));
-    }
-  }, [assetsRefresh, navigate, project, returnToRegisterData]);
+  const handleCollectionsModalClose = React.useCallback(
+    async (partialEditError?: string) => {
+      setIsManageCollectionsOpen(false);
+      const nextName = pendingCollectionRename.current;
+      pendingCollectionRename.current = null;
+      if (returnToRegisterData) {
+        await assetsRefresh();
+        setReturnToRegisterData(false);
+        setIsRegisterDataOpen(true);
+      }
+      if (nextName && project) {
+        navigate(collectionDetailUrl(project, nextName), {
+          state: partialEditError ? { collectionEditWarning: partialEditError } : undefined,
+        });
+      }
+    },
+    [assetsRefresh, navigate, project, returnToRegisterData],
+  );
 
   const handleLabelsModalClose = React.useCallback(() => {
     setIsManageLabelsOpen(false);
@@ -361,24 +377,34 @@ const CollectionDetailPage: React.FC = () => {
       provideChildrenPadding
     >
       {collectionDetail ? (
-        <CollectionDetailView
-          collection={collectionDetail}
-          project={project}
-          collections={collectionNames}
-          hasWriteAccess={hasWriteAccess}
-          onAssetMoved={handleRefresh}
-          onRegisterData={() => {
-            if (project) {
-              trackEvent({
-                eventName: DATA_REGISTRY_EVENT_NAMES.registrationStarted,
-                properties: { project },
-              });
-            }
-            setReturnToRegisterData(false);
-            setIsRegisterDataOpen(true);
-          }}
-          isRegisterDataDisabled={!hasWriteAccess}
-        />
+        <>
+          {collectionEditWarning ? (
+            <Alert
+              variant="warning"
+              isInline
+              title={collectionEditWarning}
+              data-testid="collection-edit-warning"
+            />
+          ) : null}
+          <CollectionDetailView
+            collection={collectionDetail}
+            project={project}
+            collections={collectionNames}
+            hasWriteAccess={hasWriteAccess}
+            onAssetMoved={handleRefresh}
+            onRegisterData={() => {
+              if (project) {
+                trackEvent({
+                  eventName: DATA_REGISTRY_EVENT_NAMES.registrationStarted,
+                  properties: { project },
+                });
+              }
+              setReturnToRegisterData(false);
+              setIsRegisterDataOpen(true);
+            }}
+            isRegisterDataDisabled={!hasWriteAccess}
+          />
+        </>
       ) : null}
     </ApplicationsPage>
   );

@@ -6,6 +6,7 @@ import ManageCollectionsModal from '~/app/components/ManageCollectionsModal';
 import * as dataRegistryApi from '~/app/api/dataRegistry';
 import { useAssets } from '~/app/hooks/useAssets';
 import { useCollections } from '~/app/hooks/useCollections';
+import { useNotification } from '~/app/hooks/useNotification';
 
 jest.mock('~/app/hooks/useAssets', () => ({
   useAssets: jest.fn(),
@@ -23,6 +24,9 @@ jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
   useSettings: jest.fn(),
 }));
+jest.mock('~/app/hooks/useNotification', () => ({
+  useNotification: jest.fn(),
+}));
 
 const mockUseAssets = jest.mocked(useAssets);
 const mockUseCollections = jest.mocked(useCollections);
@@ -30,6 +34,9 @@ const mockCreateCollection = jest.mocked(dataRegistryApi.createCollection);
 const mockRenameCollection = jest.mocked(dataRegistryApi.renameCollection);
 const mockUpdateCollectionProperties = jest.mocked(dataRegistryApi.updateCollectionProperties);
 const mockUseSettings = jest.mocked(require('mod-arch-core').useSettings);
+
+const mockUseNotification = jest.mocked(useNotification);
+const mockWarning = jest.fn();
 
 describe('ManageCollectionsModal', () => {
   const defaultProps = {
@@ -70,6 +77,13 @@ describe('ManageCollectionsModal', () => {
       configSettings: null,
       loaded: true,
       loadError: undefined,
+    });
+    mockUseNotification.mockReturnValue({
+      success: jest.fn(),
+      error: jest.fn(),
+      info: jest.fn(),
+      warning: mockWarning,
+      remove: jest.fn(),
     });
   });
 
@@ -409,5 +423,45 @@ describe('ManageCollectionsModal', () => {
     expect(mockRenameCollection).toHaveBeenCalledTimes(1);
     expect(onCollectionRenamed).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('edit-collection-name-with-assets')).not.toBeInTheDocument();
+  });
+
+  it('should keep the partial rename message after the dialog is closed', async () => {
+    const user = userEvent.setup();
+    mockRenameCollection.mockResolvedValue({
+      namespace: ['orders-2026'],
+      properties: {},
+    });
+    mockUpdateCollectionProperties.mockRejectedValue(new Error('description save failed'));
+
+    render(
+      <MemoryRouter>
+        <ManageCollectionsModal {...defaultProps} />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByTestId('collection-rename-with-assets'));
+    await user.clear(screen.getByTestId('edit-collection-name-with-assets'));
+    await user.type(screen.getByTestId('edit-collection-name-with-assets'), 'orders-2026');
+    await user.clear(screen.getByTestId('edit-collection-description-with-assets'));
+    await user.type(
+      screen.getByTestId('edit-collection-description-with-assets'),
+      'Customer order records',
+    );
+    await user.click(screen.getByTestId('confirm-edit-collection-with-assets'));
+    expect(
+      await screen.findByText(
+        'Collection renamed to orders-2026, but its description was not saved.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('manage-collections-close-button'));
+
+    expect(mockWarning).toHaveBeenCalledWith(
+      'Collection renamed',
+      'Collection renamed to orders-2026, but its description was not saved.',
+    );
+    expect(defaultProps.onClose).toHaveBeenCalledWith(
+      'Collection renamed to orders-2026, but its description was not saved.',
+    );
   });
 });

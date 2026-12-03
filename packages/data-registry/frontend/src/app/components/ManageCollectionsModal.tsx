@@ -41,13 +41,14 @@ import {
   DEFAULT_COLLECTION_RENAME_MESSAGE,
 } from '~/app/utilities/collectionConstants';
 import { collectionNameError, collectionRenameError } from '~/app/utilities/collectionUtils';
+import { useNotification } from '~/app/hooks/useNotification';
 import DeleteCollectionModal from './DeleteCollectionModal';
 import './ManageCollectionsModal.scss';
 
 const COLLECTION_SEARCH_PLACEHOLDER = 'Filter by name or description';
 type ManageCollectionsModalProps = {
   isOpen: boolean;
-  onClose: () => void;
+  onClose: (partialEditError?: string) => void;
   project: string;
   onRefresh: () => void | Promise<void>;
   onCollectionRenamed?: (previousName: string, nextName: string) => void;
@@ -61,6 +62,7 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   onCollectionRenamed,
 }) => {
   const { userSettings } = useSettings();
+  const notification = useNotification();
   const userId = typeof userSettings?.userId === 'string' ? userSettings.userId : '';
   const isUserIdentityUnavailable = !userId.trim();
   const [assets, , assetsError, assetsRefresh, collectionNames] = useAssets(project);
@@ -116,10 +118,14 @@ const ManageCollectionsModal: React.FC<ManageCollectionsModalProps> = ({
   };
 
   const handleClose = () => {
+    const partialEditError = renameNotifiedFor.current && actionError ? actionError : undefined;
+    if (partialEditError) {
+      notification.warning('Collection renamed', partialEditError);
+    }
     setFilterText('');
     resetCreateForm();
     resetEditForm();
-    onClose();
+    onClose(partialEditError);
   };
 
   const handleEscapePress = () => {

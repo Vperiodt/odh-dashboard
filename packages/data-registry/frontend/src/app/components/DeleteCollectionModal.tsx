@@ -4,10 +4,13 @@ import {
   Alert,
   Flex,
   FlexItem,
+  List,
+  ListItem,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
+  Spinner,
   Stack,
   StackItem,
   TextInput,
@@ -47,11 +50,15 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   const [confirmation, setConfirmation] = React.useState('');
   const [confirmedAssets, setConfirmedAssets] = React.useState<CollectionAssetRef[]>([]);
   const [liveAssets, setLiveAssets] = React.useState<CollectionAssetRef[]>([]);
+  const [isLoadingAssets, setIsLoadingAssets] = React.useState(false);
+  const collectionName = collection?.name;
+  const collectionRef = React.useRef(collection);
+  collectionRef.current = collection;
 
   const hasAssets = liveAssets.length > 0;
 
   const handleDelete = React.useCallback(async () => {
-    if (!collection) {
+    if (!collection || isLoadingAssets) {
       return;
     }
     setIsDeleting(true);
@@ -82,7 +89,7 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
     } finally {
       setIsDeleting(false);
     }
-  }, [collection, confirmedAssets, project, onDeleted, onClose]);
+  }, [collection, confirmedAssets, isLoadingAssets, project, onDeleted, onClose]);
 
   const handleClose = React.useCallback(() => {
     if (!isDeleting) {
@@ -93,13 +100,45 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
   }, [isDeleting, onClose]);
 
   React.useEffect(() => {
-    if (isOpen && collection) {
-      setConfirmation('');
-      setError('');
-      setConfirmedAssets(collection.assets);
-      setLiveAssets(collection.assets);
+    if (!isOpen || !collectionName) {
+      return undefined;
     }
-  }, [isOpen, collection]);
+
+    setConfirmation('');
+    setError('');
+    setLiveAssets([]);
+    setConfirmedAssets([]);
+    setIsLoadingAssets(true);
+
+    let cancelled = false;
+    const loadCurrentAssets = async (): Promise<void> => {
+      try {
+        const current = await listCollectionAssetRefs(project, collectionName);
+        if (cancelled) {
+          return;
+        }
+        setLiveAssets(current);
+        setConfirmedAssets(current);
+      } catch (err) {
+        if (cancelled) {
+          return;
+        }
+        const snapshot = collectionRef.current?.assets ?? [];
+        setLiveAssets(snapshot);
+        setConfirmedAssets(snapshot);
+        setError(err instanceof Error ? err.message : 'Failed to load collection assets');
+      } finally {
+        if (!cancelled) {
+          setIsLoadingAssets(false);
+        }
+      }
+    };
+
+    void loadCurrentAssets();
+    return () => {
+      cancelled = true;
+    };
+  }, [collectionName, isOpen, project]);
 
   if (!collection) {
     return null;
@@ -129,37 +168,59 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
               </Alert>
             </StackItem>
           ) : null}
-          <StackItem>
-            {hasAssets ? (
-              <p>{COLLECTION_DELETE_WITH_ASSETS_BODY}</p>
-            ) : (
-              <p>
-                The <strong>{collection.name}</strong> collection will be deleted. It contains no
-                data assets.
-              </p>
-            )}
-          </StackItem>
-          {hasAssets ? (
+          {isLoadingAssets ? (
             <StackItem>
-              <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsSm' }}>
-                <FlexItem>
-                  Type <strong>{COLLECTION_DELETE_CONFIRMATION}</strong> to confirm:
-                </FlexItem>
-                <TextInput
-                  value={confirmation}
-                  onChange={(_event, value) => setConfirmation(value)}
-                  aria-label="Type DELETE to confirm"
-                  data-testid="confirm-delete-input"
-                  isDisabled={isDeleting}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && confirmationMatches && !isDeleting) {
-                      void handleDelete();
-                    }
-                  }}
-                />
-              </Flex>
+              <Spinner size="md" aria-label="Loading collection assets" />
             </StackItem>
-          ) : null}
+          ) : (
+            <>
+              <StackItem>
+                {hasAssets ? (
+                  <p>{COLLECTION_DELETE_WITH_ASSETS_BODY}</p>
+                ) : (
+                  <p>
+                    The <strong>{collection.name}</strong> collection will be deleted. It contains
+                    no data assets.
+                  </p>
+                )}
+              </StackItem>
+              {hasAssets ? (
+                <>
+                  <StackItem>
+                    <List isPlain data-testid="delete-collection-asset-list">
+                      {liveAssets.map((asset) => (
+                        <ListItem key={`${asset.assetType}:${asset.name}`}>
+                          {asset.name} ({asset.assetType})
+                        </ListItem>
+                      ))}
+                    </List>
+                  </StackItem>
+                  <StackItem>
+                    <Flex
+                      direction={{ default: 'column' }}
+                      spaceItems={{ default: 'spaceItemsSm' }}
+                    >
+                      <FlexItem>
+                        Type <strong>{COLLECTION_DELETE_CONFIRMATION}</strong> to confirm:
+                      </FlexItem>
+                      <TextInput
+                        value={confirmation}
+                        onChange={(_event, value) => setConfirmation(value)}
+                        aria-label="Type DELETE to confirm"
+                        data-testid="confirm-delete-input"
+                        isDisabled={isDeleting}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && confirmationMatches && !isDeleting) {
+                            void handleDelete();
+                          }
+                        }}
+                      />
+                    </Flex>
+                  </StackItem>
+                </>
+              ) : null}
+            </>
+          )}
         </Stack>
       </ModalBody>
       <ModalFooter>
@@ -170,7 +231,7 @@ const DeleteCollectionModal: React.FC<DeleteCollectionModalProps> = ({
             void handleDelete();
           }}
           onCancel={handleClose}
-          isSubmitDisabled={isDeleting || (hasAssets && !confirmationMatches)}
+          isSubmitDisabled={isDeleting || isLoadingAssets || (hasAssets && !confirmationMatches)}
           isSubmitLoading={isDeleting}
           submitButtonTestId="confirm-delete-button"
         />
