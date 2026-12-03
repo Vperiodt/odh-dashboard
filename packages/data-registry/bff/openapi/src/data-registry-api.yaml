@@ -72,6 +72,9 @@ tags:
     description: Bootstrap and project configuration
   - name: namespaces
     description: Collection (namespace) management within a project
+  - name: assets
+    description: Move a table or volume between collections
+    x-rhoai-extension: true
   - name: tables
     description: Iceberg table registration and management
   - name: volumes
@@ -297,6 +300,7 @@ paths:
         This does not delete or recreate assets.
       tags:
         - namespaces
+      x-rhoai-extension: true
       parameters:
         - $ref: '#/components/parameters/project'
         - $ref: '#/components/parameters/collection'
@@ -308,7 +312,7 @@ paths:
               $ref: '#/components/schemas/RenameNamespaceRequest'
       responses:
         '200':
-          description: Collection renamed. The body is the new name and the preserved properties.
+          description: Collection renamed
           content:
             application/json:
               schema:
@@ -347,7 +351,7 @@ paths:
               $ref: '#/components/schemas/MoveAssetRequest'
       responses:
         '200':
-          description: Asset moved. The body is the asset in its destination collection.
+          description: Asset moved
           content:
             application/json:
               schema:
@@ -932,11 +936,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-
-  # ===========================================================================
-  # Connection asset lookup (RHOAI Extension)
-  # ===========================================================================
-
   /v1/{project}/connections/{source}/{connection_id}/assets:
     get:
       operationId: listConnectionAssets
@@ -944,10 +943,11 @@ paths:
       description: |
         Returns compact summaries of registered table and volume assets whose stored
         connection reference matches the source and identifier in the path. The lookup spans
-        all collections and formats within the project namespace. For `source: dch`,
-        `connection_id` is the UUID of the DCH DataConnection. The connector provider
-        label (`connectionType`) is not used for matching and is not persisted with the asset.
-      tags: [connections]
+        all collections and formats within the project namespace. For source `dch`,
+        `connection_id` is the UUID of the DCH DataConnection. The connector provider label
+        `connectionType` is not used for matching and is not persisted with the asset.
+      tags:
+        - connections
       x-rhoai-extension: true
       parameters:
         - $ref: '#/components/parameters/project'
@@ -956,7 +956,8 @@ paths:
           required: true
           schema:
             type: string
-            enum: [dch]
+            enum:
+              - dch
           description: Stored connection reference source/type.
         - name: connection_id
           in: path
@@ -974,18 +975,18 @@ paths:
                 $ref: '#/components/schemas/ListConnectionAssetsResponse'
               example:
                 assets:
-                  - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa7"
-                    name: source-documents
+                  - name: source-documents
+                    asset_type: volume
+                    uuid: 3fa85f64-5717-4562-b3fc-2c963f66afa7
                     description: Source documents for the RAG pipeline.
                     owner: data-team
-                    asset_type: volume
                     format: documents
                     collection: archive
-                  - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-                    name: claims
+                  - name: claims
+                    asset_type: table
+                    uuid: 3fa85f64-5717-4562-b3fc-2c963f66afa6
                     description: Claims data for underwriting.
                     owner: data-team
-                    asset_type: table
                     format: parquet
                     collection: underwriting
         '400':
@@ -994,11 +995,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-
-  # ===========================================================================
-  # Search (RHOAI Extension)
-  # ===========================================================================
-
   /v1/{project}/search:
     get:
       operationId: searchDataRegistry
@@ -2101,11 +2097,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/StructuredAssetResponse'
-
     ConnectionAssetSummary:
       description: Compact metadata for a table or volume associated with a connection.
       type: object
-      required: [uuid, name, owner, asset_type, format, collection]
+      required:
+        - uuid
+        - name
+        - owner
+        - asset_type
+        - format
+        - collection
       properties:
         uuid:
           type: string
@@ -2115,25 +2116,29 @@ components:
           type: string
           description: Asset name.
         description:
-          type: ['string', 'null']
+          type:
+            - string
+            - 'null'
           description: Optional asset description.
         owner:
           type: string
           description: Owner of the asset.
         asset_type:
           type: string
-          enum: [table, volume]
+          enum:
+            - table
+            - volume
         format:
           type: string
           description: Asset format; allowed values depend on the asset type.
         collection:
           type: string
           description: Collection containing the asset.
-
     ListConnectionAssetsResponse:
       description: Table and volume asset summaries associated with a connection.
       type: object
-      required: [assets]
+      required:
+        - assets
       properties:
         assets:
           type: array
@@ -2141,23 +2146,20 @@ components:
             $ref: '#/components/schemas/ConnectionAssetSummary'
       example:
         assets:
-          - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa7"
-            name: source-documents
+          - name: source-documents
+            asset_type: volume
+            uuid: 3fa85f64-5717-4562-b3fc-2c963f66afa7
             description: Source documents for the RAG pipeline.
             owner: data-team
-            asset_type: volume
             format: documents
             collection: archive
-          - uuid: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-            name: claims
+          - name: claims
+            asset_type: table
+            uuid: 3fa85f64-5717-4562-b3fc-2c963f66afa6
             description: Claims data for underwriting.
             owner: data-team
-            asset_type: table
             format: parquet
             collection: underwriting
-
-    # ----- Labels -----
-
     LabelListResponse:
       type: object
       required:
